@@ -31,19 +31,23 @@ jobs:
       contents: write
 
     steps:
-      - name: 1. Limpeza extrema de disco e criação de Swap (6GB RAM extra)
+        - name: 1. Limpeza extrema de disco e criação de Swap (6GB RAM extra)
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc "/usr/local/share/boost" "$AGENT_TOOLSDIRECTORY"
           sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/swift /usr/local/aws-cli
           sudo docker image prune -a -f || true
           sudo apt-get clean
 
-          # Cria 6GB de Swap para evitar OutOfMemoryError no apktool/smali com Android 17
+          # Desativa o swap padrão da VM do GitHub antes de criar o novo
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
           sudo fallocate -l 6G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=6144
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
+          free -h
           df -h
+
 
       - name: 2. Clonar repositório UN1CA 3.5.0 com submódulos
         uses: actions/checkout@v4
