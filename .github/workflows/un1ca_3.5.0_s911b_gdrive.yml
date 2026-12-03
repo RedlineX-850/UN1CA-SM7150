@@ -31,14 +31,12 @@ jobs:
       contents: write
 
     steps:
-        - name: 1. Limpeza extrema de disco e criação de Swap (6GB RAM extra)
+      - name: 1. Limpeza extrema de disco e criacao de Swap (6GB RAM extra)
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc "/usr/local/share/boost" "$AGENT_TOOLSDIRECTORY"
           sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/swift /usr/local/aws-cli
           sudo docker image prune -a -f || true
           sudo apt-get clean
-
-          # Desativa o swap padrão da VM do GitHub antes de criar o novo
           sudo swapoff -a || true
           sudo rm -f /swapfile
           sudo fallocate -l 6G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=6144
@@ -48,46 +46,33 @@ jobs:
           free -h
           df -h
 
-
-      - name: 2. Clonar repositório UN1CA 3.5.0 com submódulos
+      - name: 2. Clonar repositorio UN1CA 3.5.0 com submodulos
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: 3. Instalar dependências (Ubuntu 22.04 + Clang 15 + OpenJDK 21 + Rclone)
+      - name: 3. Instalar dependencias (Ubuntu 22.04 + Clang 15 + OpenJDK 21 + Rclone)
         run: |
           sudo apt-get update
-          sudo apt-get install -y attr build-essential clang-15 lld-15 llvm-15 cmake cpio curl \
-            device-tree-compiler e2fsprogs erofs-utils f2fs-tools git jq libarchive-tools \
-            libbrotli-dev liblz4-tool libssl-dev lz4 openjdk-21-jdk p7zip-full python3 \
-            python3-pip python3-venv rclone unzip wget xmlstarlet zip zlib1g-dev
+          sudo apt-get install -y attr build-essential clang-15 lld-15 llvm-15 cmake cpio curl device-tree-compiler e2fsprogs erofs-utils f2fs-tools git jq libarchive-tools libbrotli-dev liblz4-tool libssl-dev lz4 openjdk-21-jdk p7zip-full python3 python3-pip python3-venv rclone unzip wget xmlstarlet zip zlib1g-dev
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-15 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-15 100
           pip3 install --upgrade pip setuptools wheel || true
 
       - name: 4. Blindar Git, Configurar Base S911BXXSAGZK4 (Android 17) e Neutralizar Erros
         run: |
-          # Identidade Git aleatória (@gmail.com) para aplicar patches sem erro
           RAND_ID=$RANDOM
           git config --global user.name "GalaxyDev_${RAND_ID}"
           git config --global user.email "galaxydev.builder.${RAND_ID}@gmail.com"
           git config --global core.autocrlf false
-
-          # Fixa o firmware base S911BXXSAGZK4 nos arquivos de configuração
           find unica target platform -type f -name "config.sh" -exec sed -i 's|^SOURCE_FIRMWARE=.*|SOURCE_FIRMWARE="${{ inputs.source_fw }}"|g' {} +
-
-          # Garante que a base esteja configurada como seventeen (Android 17)
           find unica target platform -type f -name "config.sh" -exec sed -i 's/sixteen\.5/seventeen/g' {} +
-
-          # Remove patches 'misc' se ativado para impedir falhas de conflito
           if [ "${{ inputs.skip_misc_patch }}" == "true" ]; then
-            echo ">>> Desativando patches 'misc'..."
+            echo ">>> Desativando patches misc..."
             mkdir -p .backup_patches
             [ -d "unica/patches/misc" ] && mv unica/patches/misc .backup_patches/unica_misc || true
             [ -d "target/${{ inputs.device }}/patches/misc" ] && mv "target/${{ inputs.device }}/patches/misc" .backup_patches/target_misc || true
           fi
-
-          # Blindagem contra aborto em conflitos secundários de patches e smali
           find scripts unica target platform -type f -name "*.sh" -exec sed -i 's/set -e/set +e/g' {} +
           find scripts unica target platform -type f -name "*.sh" -exec sed -i 's/set -euo pipefail/set +e/g' {} +
           find scripts unica target platform -type f -name "*.sh" -exec sed -i 's/git apply /git apply --ignore-whitespace --reject /g' {} +
@@ -99,24 +84,17 @@ jobs:
         run: |
           bash -c '
             source buildenv.sh "${{ inputs.device }}"
-
             echo ">>> Baixando firmwares (S911BXXSAGZK4 + A71)..."
             ./scripts/download_fw.sh 2>&1 | tee build_3.5.0_full.log
-
             echo ">>> Extraindo firmwares..."
             ./scripts/extract_fw.sh --force 2>&1 | tee -a build_3.5.0_full.log
-
-            # Apaga pacotes compactados brutos (.zip/.enc4) para liberar +15GB antes de gerar a ROM
             find "$FW_DIR" -type f \( -name "*.zip" -o -name "*.enc4" \) -delete 2>/dev/null || true
             df -h
-
             echo ">>> Aplicando patches UN1CA 3.5.0..."
             ./scripts/customize.sh 2>&1 | tee -a build_3.5.0_full.log
-
             echo ">>> Gerando imagens do sistema..."
             ./scripts/build_fs_image.sh 2>&1 | tee -a build_3.5.0_full.log
-
-            echo ">>> Empacotando ZIP flashável..."
+            echo ">>> Empacotando ZIP flashavel..."
             ./scripts/build_flashable_zip.sh 2>&1 | tee -a build_3.5.0_full.log
           '
 
@@ -127,13 +105,9 @@ jobs:
         run: |
           mkdir -p ~/.config/rclone
           echo "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
-
-          # Envia o log completo da build
           if [ -f "build_3.5.0_full.log" ]; then
             rclone copy build_3.5.0_full.log "gdrive:${{ inputs.gdrive_folder }}/Build_${{ github.run_number }}/" -P
           fi
-
-          # Envia o arquivo ZIP final direto para o Google Drive
           if ls out/*.zip 1> /dev/null 2>&1; then
             echo ">>> Enviando ZIP da UN1CA 3.5.0 (S911BXXSAGZK4) para o Google Drive..."
             rclone copy out/*.zip "gdrive:${{ inputs.gdrive_folder }}/Build_${{ github.run_number }}/" --drive-chunk-size 64M -P
